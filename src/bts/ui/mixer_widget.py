@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -15,12 +16,14 @@ from PySide6.QtWidgets import (
 )
 
 from bts.i18n import stem_display_name, tr
+from bts.player import VALID_CHANNEL_MODES
 
 
 class StemRowWidget(QWidget):
     gain_changed = Signal(str, float)
     mute_changed = Signal(str, bool)
     solo_changed = Signal(str, bool)
+    channel_mode_changed = Signal(str, str)
 
     def __init__(self, stem_name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -42,6 +45,12 @@ class StemRowWidget(QWidget):
         self.pct_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.pct_label)
 
+        self.channel_combo = QComboBox()
+        for mode in VALID_CHANNEL_MODES:
+            self.channel_combo.addItem(tr(f"ch_{mode}"), mode)
+        self.channel_combo.setMinimumWidth(95)
+        layout.addWidget(self.channel_combo)
+
         self.mute_btn = QPushButton(tr("btn_mute"))
         self.mute_btn.setCheckable(True)
         self.mute_btn.setFixedWidth(32)
@@ -55,6 +64,7 @@ class StemRowWidget(QWidget):
         layout.addWidget(self.solo_btn)
 
         self.slider.valueChanged.connect(self._on_slider)
+        self.channel_combo.currentIndexChanged.connect(self._on_channel_changed)
         self.mute_btn.toggled.connect(lambda checked: self.mute_changed.emit(self.stem_name, checked))
         self.solo_btn.toggled.connect(lambda checked: self.solo_changed.emit(self.stem_name, checked))
 
@@ -62,24 +72,37 @@ class StemRowWidget(QWidget):
         self.pct_label.setText(f"{value}%")
         self.gain_changed.emit(self.stem_name, value / 100.0)
 
-    def set_values(self, gain: float, mute: bool, solo: bool) -> None:
+    def _on_channel_changed(self) -> None:
+        mode = self.channel_combo.currentData()
+        if mode:
+            self.channel_mode_changed.emit(self.stem_name, mode)
+
+    def set_values(
+        self, gain: float, mute: bool, solo: bool, channel_mode: str = "stereo"
+    ) -> None:
         self.slider.blockSignals(True)
         self.mute_btn.blockSignals(True)
         self.solo_btn.blockSignals(True)
+        self.channel_combo.blockSignals(True)
         pct = int(round(gain * 100))
         self.slider.setValue(pct)
         self.pct_label.setText(f"{pct}%")
         self.mute_btn.setChecked(mute)
         self.solo_btn.setChecked(solo)
+        idx = self.channel_combo.findData(channel_mode)
+        if idx >= 0:
+            self.channel_combo.setCurrentIndex(idx)
         self.slider.blockSignals(False)
         self.mute_btn.blockSignals(False)
         self.solo_btn.blockSignals(False)
+        self.channel_combo.blockSignals(False)
 
 
 class MixerWidget(QGroupBox):
     gain_changed = Signal(str, float)
     mute_changed = Signal(str, bool)
     solo_changed = Signal(str, bool)
+    channel_mode_changed = Signal(str, str)
     master_changed = Signal(float)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -175,6 +198,7 @@ class MixerWidget(QGroupBox):
             row.gain_changed.connect(self.gain_changed)
             row.mute_changed.connect(self.mute_changed)
             row.solo_changed.connect(self.solo_changed)
+            row.channel_mode_changed.connect(self.channel_mode_changed)
             self._rows[name] = row
             self.rows_layout.addWidget(row)
 
@@ -188,13 +212,15 @@ class MixerWidget(QGroupBox):
         target_mute = self._preset_stem_map.get(preset_key)
         for name, row in self._rows.items():
             if preset_key == "all":
-                row.set_values(1.0, False, False)
+                row.set_values(1.0, False, False, "stereo")
                 self.gain_changed.emit(name, 1.0)
                 self.mute_changed.emit(name, False)
                 self.solo_changed.emit(name, False)
+                self.channel_mode_changed.emit(name, "stereo")
             else:
                 muted = name == target_mute
-                row.set_values(1.0, muted, False)
+                mode = row.channel_combo.currentData() or "stereo"
+                row.set_values(1.0, muted, False, mode)
                 self.gain_changed.emit(name, 1.0)
                 self.mute_changed.emit(name, muted)
                 self.solo_changed.emit(name, False)
@@ -213,7 +239,9 @@ class MixerWidget(QGroupBox):
         for name, row in self._rows.items():
             st = states.get(name)
             if st is not None:
-                row.set_values(st.gain, st.mute, st.solo)
+                row.set_values(
+                    st.gain, st.mute, st.solo, getattr(st, "channel_mode", "stereo")
+                )
         self.master_slider.blockSignals(True)
         pct = int(round(master * 100))
         self.master_slider.setValue(pct)

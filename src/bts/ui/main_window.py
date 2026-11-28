@@ -251,6 +251,7 @@ class MainWindow(QMainWindow):
         self.mixer_widget.gain_changed.connect(self._on_mixer_gain)
         self.mixer_widget.mute_changed.connect(self._on_mixer_mute)
         self.mixer_widget.solo_changed.connect(self._on_mixer_solo)
+        self.mixer_widget.channel_mode_changed.connect(self._on_mixer_channel_mode)
         self.mixer_widget.master_changed.connect(self._on_mixer_master)
         studio_layout.addWidget(self.mixer_widget, 1)
 
@@ -552,6 +553,10 @@ class MainWindow(QMainWindow):
         self.mixer.set_solo(name, solo)
         self._schedule_mixer_save()
 
+    def _on_mixer_channel_mode(self, name: str, mode: str) -> None:
+        self.mixer.set_channel_mode(name, mode)
+        self._schedule_mixer_save()
+
     def _on_mixer_master(self, master: float) -> None:
         self.mixer.set_master(master)
         self._schedule_mixer_save()
@@ -644,7 +649,12 @@ class MainWindow(QMainWindow):
         states = self.mixer.get_states()
         payload = {
             "stems": {
-                name: {"gain": st.gain, "mute": st.mute, "solo": st.solo}
+                name: {
+                    "gain": st.gain,
+                    "mute": st.mute,
+                    "solo": st.solo,
+                    "channel_mode": st.channel_mode,
+                }
                 for name, st in states.items()
             },
             "master": self.mixer.master,
@@ -680,6 +690,7 @@ class MainWindow(QMainWindow):
                 self.mixer.set_gain(name, float(vals.get("gain", 1.0)))
                 self.mixer.set_mute(name, bool(vals.get("mute", False)))
                 self.mixer.set_solo(name, bool(vals.get("solo", False)))
+                self.mixer.set_channel_mode(name, str(vals.get("channel_mode", "stereo")))
         self.mixer.set_master(float(data.get("master", 1.0)))
         self.mixer_widget.restore_states(self.mixer.get_states(), self.mixer.master)
 

@@ -14,11 +14,34 @@ class AudioDeviceError(RuntimeError):
     """Raised when no audio output device is available or stream opening fails."""
 
 
+VALID_CHANNEL_MODES = ("stereo", "left", "right", "mid", "side")
+
+
 @dataclass
 class StemState:
     gain: float = 1.0
     mute: bool = False
     solo: bool = False
+    channel_mode: str = "stereo"
+
+
+def _apply_channel_mode(chunk: np.ndarray, mode: str) -> np.ndarray:
+    """Return stereo (n, 2) float32 view/copy for channel isolation mode without mutating chunk."""
+    if mode == "stereo" or chunk.shape[1] < 2:
+        return chunk
+    if mode == "left":
+        left = chunk[:, 0]
+        return np.stack([left, left], axis=-1)
+    if mode == "right":
+        right = chunk[:, 1]
+        return np.stack([right, right], axis=-1)
+    if mode == "mid":
+        mid = 0.5 * (chunk[:, 0] + chunk[:, 1])
+        return np.stack([mid, mid], axis=-1)
+    if mode == "side":
+        side = 0.5 * (chunk[:, 0] - chunk[:, 1])
+        return np.stack([side, -side], axis=-1)
+    return chunk
 
 
 def _make_click(sr: int, freq_hz: float, duration_sec: float = 0.035, peak: float = 0.6) -> np.ndarray:
@@ -146,7 +169,8 @@ class MixerEngine:
     def get_states(self) -> dict[str, StemState]:
         with self._lock:
             return {
-                k: StemState(v.gain, v.mute, v.solo) for k, v in self._states.items()
+                k: StemState(v.gain, v.mute, v.solo, v.channel_mode)
+                for k, v in self._states.items()
             }
 
     def set_stems(
@@ -203,6 +227,13 @@ class MixerEngine:
             if name in self._states:
                 self._states[name].solo = bool(solo)
 
+    def set_channel_mode(self, name: str, mode: str) -> None:
+        with self._lock:
+            if name in self._states:
+                self._states[name].channel_mode = (
+                    mode if mode in VALID_CHANNEL_MODES else "stereo"
+                )
+
     def set_master(self, master: float) -> None:
         with self._lock:
             self._master = float(max(0.0, min(1.5, master)))
@@ -255,9 +286,9 @@ class MixerEngine:
         with self._lock:
             self._pitch = float(max(-12.0, min(12.0, semitones)))
 
-    def _active_stems_locked(self) -> list[tuple[np.ndarray, float]]:
+    def _active_stems_locked(self) -> list[tuple[np.ndarray, float, str]]:
         any_solo = any(st.solo for st in self._states.values())
-        active: list[tuple[np.ndarray, float]] = []
+        active: list[tuple[np.ndarray, float, str]] = []
         for name, arr in self._stems.items():
             st = self._states[name]
             if st.mute:
@@ -266,7 +297,7 @@ class MixerEngine:
                 continue
             gain = st.gain * self._master
             if gain > 0.0:
-                active.append((arr, gain))
+                active.append((arr, gain, st.channel_mode))
         return active
 
     def _has_valid_loop_locked(self) -> bool:
@@ -346,14 +377,13 @@ class MixerEngine:
                 seg_start = self._pos
                 seg_end = seg_start + take
 
-                for arr, gain in active:
+                for arr, gain, ch_mode in active:
                     if seg_start < arr.shape[0]:
                         avail_end = min(seg_end, arr.shape[0])
                         avail_count = avail_end - seg_start
                         if avail_count > 0:
-                            out[filled : filled + avail_count] += (
-                                arr[seg_start:avail_end] * gain
-                            )
+                            chunk = _apply_channel_mode(arr[seg_start:avail_end], ch_mode)
+                            out[filled : filled + avail_count] += chunk * gain
 
                 self._mix_metronome_segment_locked(out, filled, seg_start, seg_end)
 
@@ -484,9 +514,10 @@ class MixerEngine:
             if total == 0:
                 return np.zeros((0, 2), dtype=np.float32)
             out = np.zeros((total, 2), dtype=np.float32)
-            for arr, gain in self._active_stems_locked():
+            for arr, gain, ch_mode in self._active_stems_locked():
                 length = min(total, arr.shape[0])
-                out[:length] += arr[:length] * gain
+                chunk = _apply_channel_mode(arr[:length], ch_mode)
+                out[:length] += chunk * gain
         np.clip(out, -1.0, 1.0, out=out)
         return out
 

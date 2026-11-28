@@ -154,3 +154,32 @@ def test_count_in_emits_4_clicks_before_source_advances():
     after = engine.render_output(1024)
     assert engine.position_samples == 1024
     assert np.allclose(after, 0.25, atol=1e-6)
+
+
+def test_channel_modes_left_right_mid_side():
+    sr = 100
+    n = 8
+    stereo = np.tile(np.array([[0.8, 0.2]], dtype=np.float32), (n, 1))
+    engine = MixerEngine(sr=sr, blocksize=4)
+    engine.set_stems({"guitar": stereo})
+
+    # stereo
+    assert np.allclose(engine.mixdown(), [[0.8, 0.2]] * n, atol=1e-6)
+
+    # left -> [0.8, 0.8]
+    engine.set_channel_mode("guitar", "left")
+    assert np.allclose(engine.mixdown(), [[0.8, 0.8]] * n, atol=1e-6)
+    engine.seek(0.0)
+    assert np.allclose(engine.render_block(4), [[0.8, 0.8]] * 4, atol=1e-6)
+
+    # right -> [0.2, 0.2]
+    engine.set_channel_mode("guitar", "right")
+    assert np.allclose(engine.mixdown(), [[0.2, 0.2]] * n, atol=1e-6)
+
+    # mid -> 0.5*(0.8+0.2) = 0.5 -> [0.5, 0.5]
+    engine.set_channel_mode("guitar", "mid")
+    assert np.allclose(engine.mixdown(), [[0.5, 0.5]] * n, atol=1e-6)
+
+    # side -> 0.5*(0.8-0.2) = 0.3 -> [0.3, -0.3]
+    engine.set_channel_mode("guitar", "side")
+    assert np.allclose(engine.mixdown(), [[0.3, -0.3]] * n, atol=1e-6)
