@@ -7,6 +7,12 @@ dependencies = [
     "torch==2.5.1",
     "torchaudio==2.5.1",
     "demucs==4.0.1",
+    "audio-separator==0.48.0",
+    "audioread",
+    "onnxruntime",
+    "pylibrb==0.1.2",
+    "librosa",
+    "packaging",
     "PySide6>=6.7",
     "sounddevice",
     "soundfile",
@@ -21,6 +27,10 @@ bts = "bts.app:main"
 
 [dependency-groups]
 dev = ["pytest"]
+build = ["pyinstaller", "pillow"]
+
+[tool.uv]
+environments = ["sys_platform == 'win32'"]
 
 [tool.uv.sources]
 torch = { index = "pytorch-cu124" }
