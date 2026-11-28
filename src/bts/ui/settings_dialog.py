@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QPushButton,
     QVBoxLayout,
@@ -94,6 +94,15 @@ class SettingsDialog(QDialog):
             self.bitrate_combo.setCurrentIndex(idx)
         form.addRow(tr("settings_mp3_bitrate"), self.bitrate_combo)
 
+        # Update check (check-only)
+        self.update_repo_edit = QLineEdit(settings.update_repo)
+        self.update_repo_edit.setPlaceholderText(tr("settings_update_repo_placeholder"))
+        form.addRow(tr("settings_update_repo"), self.update_repo_edit)
+
+        self.check_updates_cb = QCheckBox(tr("settings_check_updates_start"))
+        self.check_updates_cb.setChecked(settings.check_updates_on_start)
+        form.addRow("", self.check_updates_cb)
+
         layout.addLayout(form)
 
         buttons = QDialogButtonBox(
@@ -122,4 +131,6 @@ class SettingsDialog(QDialog):
             export_format=self.format_combo.currentData(),
             mp3_bitrate=self.bitrate_combo.currentData(),
             recent_projects=list(self._settings.recent_projects),
+            update_repo=self.update_repo_edit.text().strip(),
+            check_updates_on_start=self.check_updates_cb.isChecked(),
         )

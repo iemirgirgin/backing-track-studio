@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
-from bts import analysis, audio_io, effects
+from bts import analysis, audio_io, effects, updater
 from bts.cache import ResultCache, compute_file_hash, make_cache_key
 from bts.downloader import Cancelled, download_audio, sanitize_name
 from bts.i18n import tr
@@ -272,6 +272,16 @@ class AnalysisWorker(BaseWorker):
         if self.project_dir is not None and not self.cancel_event.is_set():
             analysis.save_analysis(self.project_dir, res)
         return res
+
+
+class UpdateCheckWorker(BaseWorker):
+    def __init__(self, repo: str, current_version: str) -> None:
+        super().__init__()
+        self.repo = repo
+        self.current_version = current_version
+
+    def execute(self):
+        return updater.check_latest(self.repo, self.current_version)
 
 
 @dataclass

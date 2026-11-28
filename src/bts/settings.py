@@ -26,6 +26,8 @@ class Settings:
     export_format: str = "wav"  # "wav" | "mp3" | "flac"
     mp3_bitrate: str = "320k"
     recent_projects: list[str] = field(default_factory=list)
+    update_repo: str = ""
+    check_updates_on_start: bool = True
 
 
 def get_settings_path() -> Path:
@@ -84,6 +86,8 @@ def load_settings() -> Settings:
     bitrate = str(raw.get("mp3_bitrate", defaults.mp3_bitrate) or defaults.mp3_bitrate)
     output_dir = str(raw.get("output_dir", defaults.output_dir) or defaults.output_dir)
     recent = _clean_recent(raw.get("recent_projects", []))
+    update_repo = str(raw.get("update_repo", defaults.update_repo) or "").strip()
+    check_updates = bool(raw.get("check_updates_on_start", defaults.check_updates_on_start))
 
     return Settings(
         language=lang,
@@ -94,6 +98,8 @@ def load_settings() -> Settings:
         export_format=fmt,
         mp3_bitrate=bitrate,
         recent_projects=recent,
+        update_repo=update_repo,
+        check_updates_on_start=check_updates,
     )
 
 

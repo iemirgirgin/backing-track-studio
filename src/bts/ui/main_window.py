@@ -44,6 +44,7 @@ from bts.jobs import (
     DownloadWorker,
     ExportWorker,
     SeparateWorker,
+    UpdateCheckWorker,
     start_worker_in_thread,
 )
 from bts.player import AudioDeviceError, MixerEngine
@@ -80,6 +81,8 @@ class MainWindow(QMainWindow):
         self._active_worker: BaseWorker | None = None
         self._analysis_thread = None
         self._analysis_worker: AnalysisWorker | None = None
+        self._update_thread = None
+        self._update_worker: UpdateCheckWorker | None = None
         self._shortcuts: list[QShortcut] = []
         self._recent_menu: QMenu | None = None
 
@@ -100,6 +103,9 @@ class MainWindow(QMainWindow):
         self._timer.setInterval(100)
         self._timer.timeout.connect(self._update_transport_ui)
         self._timer.start()
+
+        if self.settings.check_updates_on_start and self.settings.update_repo.strip():
+            QTimer.singleShot(500, lambda: self._check_updates(manual=False))
 
     # ------------------------------------------------------------------
     # Menu & UI Construction
@@ -133,6 +139,10 @@ class MainWindow(QMainWindow):
             lambda: QMessageBox.information(self, tr("shortcuts_title"), tr("shortcuts_body"))
         )
         help_menu.addAction(shortcuts_act)
+
+        update_act = QAction(tr("menu_check_updates"), self)
+        update_act.triggered.connect(lambda: self._check_updates(manual=True))
+        help_menu.addAction(update_act)
 
         about_act = QAction(tr("menu_about"), self)
         about_act.triggered.connect(
@@ -1097,6 +1107,34 @@ class MainWindow(QMainWindow):
                     set_language(self.settings.language)
                     self._rebuild_ui()
 
+    def _check_updates(self, manual: bool = True) -> None:
+        repo = self.settings.update_repo.strip()
+        if not repo:
+            if manual:
+                QMessageBox.information(self, tr("info_title"), tr("update_no_repo"))
+            return
+        if self._update_worker is not None:
+            return
+        worker = UpdateCheckWorker(repo=repo, current_version=__version__)
+        worker.finished.connect(lambda info, m=manual: self._on_update_checked(info, m))
+        worker.failed.connect(lambda _err, m=manual: self._on_update_checked(None, m))
+        self._update_thread, self._update_worker = start_worker_in_thread(worker, self)
+
+    def _on_update_checked(self, info, manual: bool) -> None:
+        self._update_worker = None
+        if info is None:
+            if manual:
+                QMessageBox.information(self, tr("info_title"), tr("update_up_to_date"))
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("update_available_title"))
+        box.setText(tr("update_available_body", version=info.version, body=info.body or ""))
+        open_btn = box.addButton(tr("update_btn_open"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("update_btn_close"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() == open_btn:
+            QDesktopServices.openUrl(QUrl(info.html_url))
+
     def closeEvent(self, event) -> None:
         self._timer.stop()
         self._mixer_save_timer.stop()
@@ -1118,6 +1156,15 @@ class MainWindow(QMainWindow):
                 if self._analysis_thread.isRunning():
                     self._analysis_thread.quit()
                     self._analysis_thread.wait(2000)
+            except RuntimeError:
+                pass
+        if self._update_worker is not None:
+            self._update_worker.cancel()
+        if self._update_thread is not None:
+            try:
+                if self._update_thread.isRunning():
+                    self._update_thread.quit()
+                    self._update_thread.wait(2000)
             except RuntimeError:
                 pass
         self.batch_widget.shutdown()
