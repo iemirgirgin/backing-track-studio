@@ -12,7 +12,7 @@ import numpy as np
 import soundfile as sf
 import torch
 
-from bts.audio_io import DEFAULT_SR, write as write_audio
+from bts.audio_io import DEFAULT_SR, ensure_ffmpeg_on_path, write as write_audio
 from bts.downloader import Cancelled
 
 PRIMARY_ROFORMER_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
@@ -53,6 +53,7 @@ def separate_vocals(
     if cancel_event is not None and cancel_event.is_set():
         raise Cancelled("RoFormer separation cancelled")
 
+    ensure_ffmpeg_on_path()
     from audio_separator.separator import Separator as AudioSeparator
     from audio_separator.separator.architectures import mdxc_separator
 

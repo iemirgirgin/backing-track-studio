@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import multiprocessing
+import os
 import sys
+from pathlib import Path
 
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
+from bts.audio_io import ensure_ffmpeg_on_path
 from bts.i18n import set_language
+from bts.roformer import get_models_dir
 from bts.settings import load_settings
 from bts.ui.main_window import MainWindow
 
@@ -100,7 +105,26 @@ def _apply_dark_theme(app: QApplication) -> None:
     app.setStyleSheet(DARK_QSS)
 
 
+def _setup_frozen_logging() -> None:
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    local_app = os.environ.get("LOCALAPPDATA")
+    base = Path(local_app) if local_app else (Path.home() / "AppData" / "Local")
+    log_dir = base / "BackingTrackStudio" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = (log_dir / "app.log").open("a", encoding="utf-8", buffering=1)
+    if sys.stdout is None:
+        sys.stdout = log_file
+    if sys.stderr is None:
+        sys.stderr = log_file
+
+
 def main() -> int:
+    multiprocessing.freeze_support()
+    _setup_frozen_logging()
+    ensure_ffmpeg_on_path()
+    get_models_dir()
+
     settings = load_settings()
     set_language(settings.language)
 

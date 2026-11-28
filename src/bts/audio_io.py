@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,30 @@ def _subprocess_flags() -> int:
 def get_ffmpeg_exe() -> str:
     """Return path to bundled ffmpeg executable from imageio-ffmpeg."""
     return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def ensure_ffmpeg_on_path() -> Path:
+    """Expose bundled ffmpeg as `ffmpeg.exe` in a local bin dir on PATH."""
+    src = Path(get_ffmpeg_exe())
+    local_app = os.environ.get("LOCALAPPDATA")
+    base = Path(local_app) if local_app else (Path.home() / "AppData" / "Local")
+    bin_dir = base / "BackingTrackStudio" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    dst = bin_dir / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg")
+
+    if not dst.exists() or dst.stat().st_size != src.stat().st_size:
+        if dst.exists():
+            dst.unlink()
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copy2(src, dst)
+
+    cur_path = os.environ.get("PATH", "")
+    bin_str = str(bin_dir)
+    if bin_str.lower() not in cur_path.lower().split(os.pathsep):
+        os.environ["PATH"] = f"{bin_str}{os.pathsep}{cur_path}" if cur_path else bin_str
+    return dst
 
 
 def decode(path: str | Path, sr: int = DEFAULT_SR) -> np.ndarray:

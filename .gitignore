@@ -1,4 +1,7 @@
 .venv/
+.venv-cpu/
+dist/
+build/
 __pycache__/
 output/
 *.wav
