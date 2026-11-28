@@ -201,3 +201,21 @@ class MixerWidget(QGroupBox):
 
     def muted_stems(self) -> list[str]:
         return [name for name, row in self._rows.items() if row.mute_btn.isChecked()]
+
+    def toggle_mute_index(self, idx: int) -> None:
+        if 0 <= idx < len(self._stem_names):
+            name = self._stem_names[idx]
+            row = self._rows.get(name)
+            if row is not None:
+                row.mute_btn.setChecked(not row.mute_btn.isChecked())
+
+    def restore_states(self, states: dict, master: float = 1.0) -> None:
+        for name, row in self._rows.items():
+            st = states.get(name)
+            if st is not None:
+                row.set_values(st.gain, st.mute, st.solo)
+        self.master_slider.blockSignals(True)
+        pct = int(round(master * 100))
+        self.master_slider.setValue(pct)
+        self.master_pct.setText(f"{pct}%")
+        self.master_slider.blockSignals(False)

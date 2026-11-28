@@ -39,10 +39,6 @@ class SettingsDialog(QDialog):
             self.lang_combo.setCurrentIndex(idx)
         form.addRow(tr("settings_language"), self.lang_combo)
 
-        lang_note = QLabel(tr("settings_language_note"))
-        lang_note.setStyleSheet("color: #9aa0a6; font-size: 11px;")
-        form.addRow("", lang_note)
-
         # Output folder
         out_row = QHBoxLayout()
         self.output_edit = QLineEdit(settings.output_dir)
@@ -125,4 +121,5 @@ class SettingsDialog(QDialog):
             quality=self.quality_combo.currentData(),
             export_format=self.format_combo.currentData(),
             mp3_bitrate=self.bitrate_combo.currentData(),
+            recent_projects=list(self._settings.recent_projects),
         )

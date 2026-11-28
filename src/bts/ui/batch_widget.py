@@ -268,6 +268,38 @@ class BatchWidget(QWidget):
         self._worker = None
         self.status_label.setText(tr("status_cancelled"))
 
+    def export_state(self) -> dict:
+        return {
+            "items": list(self._items),
+            "model": self.model_combo.currentData(),
+            "quality": self.quality_combo.currentData(),
+            "format": self.format_combo.currentData(),
+            "muted": [k for k, cb in self.stem_checks.items() if cb.isChecked()],
+            "export_mix": self.export_mix_cb.isChecked(),
+            "export_stems": self.export_stems_cb.isChecked(),
+        }
+
+    def restore_state(self, state: dict) -> None:
+        self._clear_all()
+        for item in state.get("items", []):
+            self._items.append(item)
+            self.list_widget.addItem(
+                QListWidgetItem(f"{item.label} — {tr('batch_status_waiting')}")
+            )
+        for combo, key in (
+            (self.model_combo, "model"),
+            (self.quality_combo, "quality"),
+            (self.format_combo, "format"),
+        ):
+            idx = combo.findData(state.get(key))
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+        muted = set(state.get("muted", ["vocals"]))
+        for k, cb in self.stem_checks.items():
+            cb.setChecked(k in muted)
+        self.export_mix_cb.setChecked(bool(state.get("export_mix", True)))
+        self.export_stems_cb.setChecked(bool(state.get("export_stems", False)))
+
     def shutdown(self) -> None:
         if self._worker is not None:
             self._worker.cancel()

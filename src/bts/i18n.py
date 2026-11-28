@@ -8,15 +8,30 @@ STRINGS: dict[str, dict[str, str]] = {
         "tab_studio": "Stüdyo",
         "tab_batch": "Toplu İşlem",
         "menu_file": "Dosya",
+        "menu_recent": "Son Projeler",
+        "menu_recent_empty": "(Yok)",
         "menu_settings": "Ayarlar...",
         "menu_open_output": "Proje Klasörünü Aç",
         "menu_open_project": "Kayıtlı Proje Aç...",
         "menu_help": "Yardım",
+        "menu_shortcuts": "Kısayollar",
         "menu_about": "Hakkında",
+        "shortcuts_title": "Klavye Kısayolları",
+        "shortcuts_body": (
+            "Boşluk: Oynat / Duraklat\n"
+            "Sol / Sağ Ok: ±5 saniye sar\n"
+            "1–6: İlgili katmanı sustur / aç\n"
+            "A / B: Döngü başlangıç / bitiş noktasını koy\n"
+            "L: A-B döngüsünü aç / kapat\n"
+            "M: Metronomu aç / kapat\n"
+            "Ctrl+O: Ses dosyası aç\n"
+            "Ctrl+Shift+O: Kayıtlı proje aç\n"
+            "Ctrl+E: Mix'i dışa aktar"
+        ),
         "about_title": "Backing Track Studio Hakkında",
         "about_body": (
-            "Backing Track Studio v0.1.0\n\n"
-            "Demucs ile şarkıların vokal ve enstrüman katmanlarını yerelde ayırın, "
+            "Backing Track Studio v{version}\n\n"
+            "Demucs ve RoFormer ile şarkıların vokal ve enstrüman katmanlarını yerelde ayırın, "
             "mikser ile istediğiniz enstrümanı susturun, ton ve tempo değiştirip "
             "WAV, MP3 veya FLAC olarak dışa aktarın."
         ),
@@ -79,8 +94,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "btn_stop": "Durdur",
         "label_pitch": "Ton (yarım ses):",
         "label_tempo": "Tempo (%):",
-        "btn_apply_effects": "Uygula",
         "btn_reset_effects": "Sıfırla",
+        "btn_loop_a": "A",
+        "btn_loop_b": "B",
+        "btn_loop_toggle": "Döngü",
+        "btn_loop_clear": "Temizle",
+        "cb_metronome": "Metronom",
+        "cb_count_in": "Geri sayım (4 vuruş)",
+        "lang_deferred": "Dil değişikliği işlem bitince uygulanabilir.",
         "mode_major": "majör",
         "mode_minor": "minör",
         "label_bpm": "BPM: {bpm:.1f} (×tempo → {eff:.1f})",
@@ -117,7 +138,6 @@ STRINGS: dict[str, dict[str, str]] = {
         # Settings dialog
         "settings_title": "Ayarlar",
         "settings_language": "Arayüz Dili:",
-        "settings_language_note": "Dil değişikliği uygulama yeniden başlatıldığında geçerli olur.",
         "settings_output_dir": "Çıktı Klasörü:",
         "btn_browse": "Gözat...",
         "settings_device": "İşlem Aygıtı:",
@@ -151,15 +171,30 @@ STRINGS: dict[str, dict[str, str]] = {
         "tab_studio": "Studio",
         "tab_batch": "Batch",
         "menu_file": "File",
+        "menu_recent": "Recent Projects",
+        "menu_recent_empty": "(None)",
         "menu_settings": "Settings...",
         "menu_open_output": "Open Output Folder",
         "menu_open_project": "Open Saved Project...",
         "menu_help": "Help",
+        "menu_shortcuts": "Shortcuts",
         "menu_about": "About",
+        "shortcuts_title": "Keyboard Shortcuts",
+        "shortcuts_body": (
+            "Space: Play / Pause\n"
+            "Left / Right Arrow: Seek ±5 s\n"
+            "1–6: Toggle mute on stem 1–6\n"
+            "A / B: Set loop start / end\n"
+            "L: Toggle A-B loop\n"
+            "M: Toggle metronome\n"
+            "Ctrl+O: Open audio file\n"
+            "Ctrl+Shift+O: Open saved project\n"
+            "Ctrl+E: Export mix"
+        ),
         "about_title": "About Backing Track Studio",
         "about_body": (
-            "Backing Track Studio v0.1.0\n\n"
-            "Separate songs locally into vocal and instrument stems using Demucs, "
+            "Backing Track Studio v{version}\n\n"
+            "Separate songs locally into vocal and instrument stems using Demucs & RoFormer, "
             "mute or solo instruments in the mixer, adjust pitch and tempo, "
             "and export as WAV, MP3, or FLAC."
         ),
@@ -222,8 +257,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "btn_stop": "Stop",
         "label_pitch": "Pitch (semitones):",
         "label_tempo": "Tempo (%):",
-        "btn_apply_effects": "Apply",
         "btn_reset_effects": "Reset",
+        "btn_loop_a": "A",
+        "btn_loop_b": "B",
+        "btn_loop_toggle": "Loop",
+        "btn_loop_clear": "Clear",
+        "cb_metronome": "Metronome",
+        "cb_count_in": "Count-in (4 beats)",
+        "lang_deferred": "Language change can be applied once the current task finishes.",
         "mode_major": "major",
         "mode_minor": "minor",
         "label_bpm": "BPM: {bpm:.1f} (×tempo → {eff:.1f})",
@@ -260,7 +301,6 @@ STRINGS: dict[str, dict[str, str]] = {
         # Settings dialog
         "settings_title": "Settings",
         "settings_language": "UI Language:",
-        "settings_language_note": "Language change takes effect after restarting the app.",
         "settings_output_dir": "Output Folder:",
         "btn_browse": "Browse...",
         "settings_device": "Compute Device:",

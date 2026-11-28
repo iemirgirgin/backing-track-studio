@@ -9,6 +9,7 @@ from pathlib import Path
 
 VALID_MODELS = ("htdemucs_6s", "htdemucs", "htdemucs_ft", "roformer_2stem", "hybrid_6s")
 VALID_QUALITIES = ("fast", "balanced", "best")
+MAX_RECENT_PROJECTS = 10
 
 
 def default_output_dir() -> str:
@@ -24,12 +25,32 @@ class Settings:
     quality: str = "balanced"  # "fast" | "balanced" | "best"
     export_format: str = "wav"  # "wav" | "mp3" | "flac"
     mp3_bitrate: str = "320k"
+    recent_projects: list[str] = field(default_factory=list)
 
 
 def get_settings_path() -> Path:
     appdata = os.environ.get("APPDATA")
     base = Path(appdata) if appdata else (Path.home() / "AppData" / "Roaming")
     return base / "BackingTrackStudio" / "settings.json"
+
+
+def _clean_recent(paths: object) -> list[str]:
+    if not isinstance(paths, list):
+        return []
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for p in paths:
+        if not isinstance(p, str) or not p.strip():
+            continue
+        norm = str(Path(p))
+        if norm in seen:
+            continue
+        if (Path(norm) / "project.json").is_file():
+            seen.add(norm)
+            cleaned.append(norm)
+        if len(cleaned) >= MAX_RECENT_PROJECTS:
+            break
+    return cleaned
 
 
 def load_settings() -> Settings:
@@ -62,6 +83,7 @@ def load_settings() -> Settings:
         fmt = defaults.export_format
     bitrate = str(raw.get("mp3_bitrate", defaults.mp3_bitrate) or defaults.mp3_bitrate)
     output_dir = str(raw.get("output_dir", defaults.output_dir) or defaults.output_dir)
+    recent = _clean_recent(raw.get("recent_projects", []))
 
     return Settings(
         language=lang,
@@ -71,6 +93,7 @@ def load_settings() -> Settings:
         quality=quality,
         export_format=fmt,
         mp3_bitrate=bitrate,
+        recent_projects=recent,
     )
 
 
@@ -80,3 +103,12 @@ def save_settings(settings: Settings) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(asdict(settings), indent=2, ensure_ascii=False), encoding="utf-8")
     return path
+
+
+def record_recent_project(settings: Settings, project_dir: str | Path) -> list[str]:
+    """Prepend project_dir to settings.recent_projects (deduped, max 10) and save."""
+    norm = str(Path(project_dir))
+    updated = [norm] + [p for p in settings.recent_projects if str(Path(p)) != norm]
+    settings.recent_projects = updated[:MAX_RECENT_PROJECTS]
+    save_settings(settings)
+    return settings.recent_projects

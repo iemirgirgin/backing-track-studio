@@ -187,34 +187,6 @@ class SeparateWorker(BaseWorker):
         }
 
 
-class EffectsWorker(BaseWorker):
-    def __init__(
-        self,
-        stems: dict[str, np.ndarray],
-        sr: int,
-        tempo: float,
-        semitones: float,
-    ) -> None:
-        super().__init__()
-        self.stems = stems
-        self.sr = sr
-        self.tempo = tempo
-        self.semitones = semitones
-
-    def execute(self) -> dict[str, np.ndarray]:
-        total = max(1, len(self.stems))
-        out: dict[str, np.ndarray] = {}
-        for i, (name, arr) in enumerate(self.stems.items()):
-            if self.cancel_event.is_set():
-                raise Cancelled("Cancelled")
-            self.progress.emit(i / total, _status_text("applying_effects"))
-            out[name] = effects.process(
-                arr, sr=self.sr, tempo=self.tempo, semitones=self.semitones
-            )
-        self.progress.emit(1.0, tr("status_done"))
-        return out
-
-
 class ExportWorker(BaseWorker):
     def __init__(
         self,
@@ -222,12 +194,16 @@ class ExportWorker(BaseWorker):
         sr: int,
         fmt: str,
         bitrate: str,
+        tempo: float = 1.0,
+        semitones: float = 0.0,
     ) -> None:
         super().__init__()
         self.tasks = tasks
         self.sr = sr
         self.fmt = fmt
         self.bitrate = bitrate
+        self.tempo = float(tempo)
+        self.semitones = float(semitones)
 
     def execute(self) -> list[Path]:
         total = max(1, len(self.tasks))
@@ -236,9 +212,12 @@ class ExportWorker(BaseWorker):
             if self.cancel_event.is_set():
                 raise Cancelled("Cancelled")
             self.progress.emit(i / total, _status_text("exporting"))
+            processed = effects.process(
+                audio, sr=self.sr, tempo=self.tempo, semitones=self.semitones
+            )
             written.append(
                 audio_io.write(
-                    out_path, audio, sr=self.sr, fmt=self.fmt, bitrate=self.bitrate
+                    out_path, processed, sr=self.sr, fmt=self.fmt, bitrate=self.bitrate
                 )
             )
         self.progress.emit(1.0, tr("status_done"))
