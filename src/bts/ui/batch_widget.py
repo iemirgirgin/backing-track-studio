@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -122,6 +123,18 @@ class BatchWidget(QWidget):
         self.export_stems_cb.setChecked(False)
         export_row.addWidget(self.export_mix_cb)
         export_row.addWidget(self.export_stems_cb)
+        export_row.addSpacing(12)
+        export_row.addWidget(QLabel(tr("label_pitch")))
+        self.pitch_spin = QSpinBox()
+        self.pitch_spin.setRange(-12, 12)
+        self.pitch_spin.setValue(0)
+        export_row.addWidget(self.pitch_spin)
+        export_row.addWidget(QLabel(tr("label_tempo")))
+        self.tempo_spin = QSpinBox()
+        self.tempo_spin.setRange(50, 150)
+        self.tempo_spin.setValue(100)
+        self.tempo_spin.setSuffix("%")
+        export_row.addWidget(self.tempo_spin)
         export_row.addStretch(1)
         opt_layout.addLayout(export_row)
 
@@ -219,6 +232,8 @@ class BatchWidget(QWidget):
             fmt=self.format_combo.currentData(),
             bitrate=settings.mp3_bitrate,
             quality=self.quality_combo.currentData(),
+            tempo=self.tempo_spin.value() / 100.0,
+            semitones=float(self.pitch_spin.value()),
         )
         worker.progress.connect(self._on_progress)
         worker.item_status.connect(self._on_item_status)
@@ -277,6 +292,8 @@ class BatchWidget(QWidget):
             "muted": [k for k, cb in self.stem_checks.items() if cb.isChecked()],
             "export_mix": self.export_mix_cb.isChecked(),
             "export_stems": self.export_stems_cb.isChecked(),
+            "pitch": self.pitch_spin.value(),
+            "tempo": self.tempo_spin.value(),
         }
 
     def restore_state(self, state: dict) -> None:
@@ -299,6 +316,8 @@ class BatchWidget(QWidget):
             cb.setChecked(k in muted)
         self.export_mix_cb.setChecked(bool(state.get("export_mix", True)))
         self.export_stems_cb.setChecked(bool(state.get("export_stems", False)))
+        self.pitch_spin.setValue(int(state.get("pitch", 0)))
+        self.tempo_spin.setValue(int(state.get("tempo", 100)))
 
     def shutdown(self) -> None:
         if self._worker is not None:

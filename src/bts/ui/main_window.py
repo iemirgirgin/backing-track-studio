@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 from bts import __version__
 from bts.analysis import format_key_display
 from bts.audio_io import DEFAULT_SR
+from bts.cache import ResultCache, compute_file_hash, make_cache_key
 from bts.downloader import sanitize_name
 from bts.i18n import set_language, tr
 from bts.jobs import (
@@ -774,9 +775,37 @@ class MainWindow(QMainWindow):
         self.status_label.setText(tr("status_done"))
 
     def _start_separate(self) -> None:
+        model_name = self.model_combo.currentData()
+        quality = self.quality_combo.currentData()
+        skip_cache = False
+
         if self._source_path:
             source = self._source_path
             is_url = False
+            try:
+                source_hash = compute_file_hash(source)
+                cache = ResultCache(self.settings.output_dir)
+                cached_dir = cache.get(make_cache_key(source_hash, model_name, quality))
+            except OSError:
+                cached_dir = None
+
+            if cached_dir is not None:
+                box = QMessageBox(self)
+                box.setWindowTitle(tr("cache_hit_title"))
+                box.setText(tr("cache_hit_body"))
+                open_btn = box.addButton(tr("cache_btn_open"), QMessageBox.ButtonRole.AcceptRole)
+                resep_btn = box.addButton(
+                    tr("cache_btn_reseparate"), QMessageBox.ButtonRole.DestructiveRole
+                )
+                cancel_btn = box.addButton(tr("btn_cancel"), QMessageBox.ButtonRole.RejectRole)
+                box.exec()
+                clicked = box.clickedButton()
+                if clicked == open_btn:
+                    self._load_project_dir(str(cached_dir))
+                    return
+                if clicked == cancel_btn or clicked != resep_btn:
+                    return
+                skip_cache = True
         elif self.url_edit.text().strip():
             source = self.url_edit.text().strip()
             is_url = True
@@ -789,10 +818,11 @@ class MainWindow(QMainWindow):
             separator=self.separator,
             source=source,
             is_url=is_url,
-            model_name=self.model_combo.currentData(),
+            model_name=model_name,
             device=self.settings.device,
             output_dir=self.settings.output_dir,
-            quality=self.quality_combo.currentData(),
+            quality=quality,
+            skip_cache=skip_cache,
         )
         self._start_job(worker, self._on_separate_done)
 

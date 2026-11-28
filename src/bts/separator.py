@@ -280,21 +280,28 @@ def save_project(
     model: str,
     sr: int = DEFAULT_SR,
     source: str = "",
+    quality: str = "balanced",
+    source_hash: str = "",
 ) -> Path:
-    """Write <stem>.wav files and project.json into project_dir."""
+    """Write v2 project (`stems/<name>.npy` + `project.json` with format=2)."""
     pdir = Path(project_dir)
-    pdir.mkdir(parents=True, exist_ok=True)
+    stems_dir = pdir / "stems"
+    stems_dir.mkdir(parents=True, exist_ok=True)
     stem_names: list[str] = []
     for stem_name, audio in stems.items():
-        write_audio(pdir / f"{stem_name}.wav", audio, sr=sr, fmt="wav")
+        arr = np.ascontiguousarray(audio, dtype=np.float32)
+        np.save(str(stems_dir / f"{stem_name}.npy"), arr)
         stem_names.append(stem_name)
 
     meta = {
+        "format": 2,
         "name": name,
         "model": model,
+        "quality": quality,
         "sr": sr,
         "stems": stem_names,
         "source": source,
+        "source_hash": source_hash,
     }
     meta_path = pdir / "project.json"
     meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -302,17 +309,36 @@ def save_project(
 
 
 def load_project(project_dir: str | Path) -> tuple[dict, dict[str, np.ndarray]]:
-    """Load project.json and stem WAVs back into memory."""
+    """Load v2 memmap stems (or migrate v1 WAV stems to v2 npy memmaps)."""
     pdir = Path(project_dir)
     meta_path = pdir / "project.json"
     if not meta_path.is_file():
         raise FileNotFoundError(f"project.json not found in {pdir}")
 
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    fmt = meta.get("format")
     stems: dict[str, np.ndarray] = {}
+    stems_dir = pdir / "stems"
+
+    if fmt == 2:
+        for stem_name in meta.get("stems", []):
+            npy_path = stems_dir / f"{stem_name}.npy"
+            if npy_path.is_file():
+                stems[stem_name] = np.load(str(npy_path), mmap_mode="r")
+        return meta, stems
+
+    # Migrate v1 (<stem>.wav) -> v2 (stems/<stem>.npy), keeping original WAVs
+    stems_dir.mkdir(parents=True, exist_ok=True)
     for stem_name in meta.get("stems", []):
         wav_path = pdir / f"{stem_name}.wav"
         if wav_path.is_file():
             data, _ = sf.read(str(wav_path), dtype="float32", always_2d=True)
-            stems[stem_name] = np.ascontiguousarray(data, dtype=np.float32)
+            npy_path = stems_dir / f"{stem_name}.npy"
+            np.save(str(npy_path), np.ascontiguousarray(data, dtype=np.float32))
+            stems[stem_name] = np.load(str(npy_path), mmap_mode="r")
+
+    meta["format"] = 2
+    meta.setdefault("quality", "balanced")
+    meta.setdefault("source_hash", "")
+    meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     return meta, stems

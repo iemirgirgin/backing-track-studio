@@ -11,9 +11,10 @@ import numpy as np
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 from bts import analysis, audio_io, effects
+from bts.cache import ResultCache, compute_file_hash, make_cache_key
 from bts.downloader import Cancelled, download_audio, sanitize_name
 from bts.i18n import tr
-from bts.separator import Separator, make_project_dir, save_project
+from bts.separator import Separator, load_project, make_project_dir, save_project
 
 
 def _status_text(stage: str) -> str:
@@ -106,6 +107,7 @@ class SeparateWorker(BaseWorker):
         device: str,
         output_dir: str | Path,
         quality: str = "balanced",
+        skip_cache: bool = False,
     ) -> None:
         super().__init__()
         self.separator = separator
@@ -115,6 +117,7 @@ class SeparateWorker(BaseWorker):
         self.device = device
         self.output_dir = Path(output_dir)
         self.quality = quality
+        self.skip_cache = skip_cache
 
     def execute(self) -> dict[str, Any]:
         src_path: Path
@@ -137,6 +140,24 @@ class SeparateWorker(BaseWorker):
 
         if self.cancel_event.is_set():
             raise Cancelled("Cancelled")
+
+        source_hash = compute_file_hash(src_path)
+        cache = ResultCache(self.output_dir)
+        cache_key = make_cache_key(source_hash, self.model_name, self.quality)
+        if not self.skip_cache:
+            cached_dir = cache.get(cache_key)
+            if cached_dir is not None:
+                meta, mm_stems = load_project(cached_dir)
+                if mm_stems:
+                    self.progress.emit(1.0, tr("status_done"))
+                    return {
+                        "name": str(meta.get("name") or cached_dir.name),
+                        "project_dir": str(cached_dir),
+                        "model": self.model_name,
+                        "sr": int(meta.get("sr") or audio_io.DEFAULT_SR),
+                        "stems": mm_stems,
+                        "source": self.source,
+                    }
 
         self.progress.emit(base_progress + 0.03, _status_text("decoding"))
         audio = audio_io.decode(src_path, sr=audio_io.DEFAULT_SR)
@@ -175,14 +196,20 @@ class SeparateWorker(BaseWorker):
             model=self.model_name,
             sr=audio_io.DEFAULT_SR,
             source=self.source,
+            quality=self.quality,
+            source_hash=source_hash,
         )
+        cache.put(cache_key, project_dir)
+        del stems
+        _, mm_stems = load_project(project_dir)
+
         self.progress.emit(1.0, tr("status_done"))
         return {
             "name": song_name,
             "project_dir": str(project_dir),
             "model": self.model_name,
             "sr": audio_io.DEFAULT_SR,
-            "stems": stems,
+            "stems": mm_stems,
             "source": self.source,
         }
 
@@ -270,6 +297,8 @@ class BatchWorker(BaseWorker):
         fmt: str,
         bitrate: str,
         quality: str = "balanced",
+        tempo: float = 1.0,
+        semitones: float = 0.0,
     ) -> None:
         super().__init__()
         self.separator = separator
@@ -283,10 +312,13 @@ class BatchWorker(BaseWorker):
         self.fmt = fmt
         self.bitrate = bitrate
         self.quality = quality
+        self.tempo = float(tempo)
+        self.semitones = float(semitones)
 
     def execute(self) -> dict[str, int]:
         total = len(self.items)
         ok_count = 0
+        cache = ResultCache(self.output_dir)
 
         for idx, item in enumerate(self.items):
             if self.cancel_event.is_set():
@@ -315,37 +347,62 @@ class BatchWorker(BaseWorker):
                     src_path = Path(item.source)
                     base = 0.0
 
-                audio = audio_io.decode(src_path, sr=audio_io.DEFAULT_SR)
+                source_hash = compute_file_hash(src_path)
+                cache_key = make_cache_key(source_hash, self.model_name, self.quality)
+                cached_dir = cache.get(cache_key)
+                from_cache = False
 
-                def sep_cb(frac: float, stage: str, i=idx, b=base) -> None:
-                    if frac < 0:
-                        self.item_status.emit(i, _status_text(stage))
-                        self.progress.emit(-1.0, _status_text(stage))
-                        return
-                    overall_item = b + 0.05 + frac * (0.90 - b)
-                    pct = int(overall_item * 100)
-                    self.item_status.emit(i, tr("batch_status_running", pct=pct))
-                    self.progress.emit((i + overall_item) / max(1, total), _status_text(stage))
+                if cached_dir is not None:
+                    meta, stems = load_project(cached_dir)
+                    if stems:
+                        song_name = str(meta.get("name") or cached_dir.name)
+                        project_dir = cached_dir
+                        from_cache = True
 
-                stems = self.separator.separate(
-                    audio,
-                    model_name=self.model_name,
-                    device=self.device,
-                    quality=self.quality,
-                    progress_cb=sep_cb,
-                    cancel_event=self.cancel_event,
-                )
+                if not from_cache:
+                    audio = audio_io.decode(src_path, sr=audio_io.DEFAULT_SR)
 
-                song_name = sanitize_name(src_path.stem, fallback=f"track_{idx + 1}")
-                project_dir = make_project_dir(self.output_dir, song_name)
-                save_project(
-                    stems,
-                    project_dir,
-                    name=song_name,
-                    model=self.model_name,
-                    sr=audio_io.DEFAULT_SR,
-                    source=item.source,
-                )
+                    def sep_cb(frac: float, stage: str, i=idx, b=base) -> None:
+                        if frac < 0:
+                            self.item_status.emit(i, _status_text(stage))
+                            self.progress.emit(-1.0, _status_text(stage))
+                            return
+                        overall_item = b + 0.05 + frac * (0.90 - b)
+                        pct = int(overall_item * 100)
+                        self.item_status.emit(i, tr("batch_status_running", pct=pct))
+                        self.progress.emit((i + overall_item) / max(1, total), _status_text(stage))
+
+                    raw_stems = self.separator.separate(
+                        audio,
+                        model_name=self.model_name,
+                        device=self.device,
+                        quality=self.quality,
+                        progress_cb=sep_cb,
+                        cancel_event=self.cancel_event,
+                    )
+
+                    song_name = sanitize_name(src_path.stem, fallback=f"track_{idx + 1}")
+                    project_dir = make_project_dir(self.output_dir, song_name)
+                    save_project(
+                        raw_stems,
+                        project_dir,
+                        name=song_name,
+                        model=self.model_name,
+                        sr=audio_io.DEFAULT_SR,
+                        source=item.source,
+                        quality=self.quality,
+                        source_hash=source_hash,
+                    )
+                    cache.put(cache_key, project_dir)
+                    del raw_stems
+                    _, stems = load_project(project_dir)
+
+                fx_parts: list[str] = []
+                if abs(self.semitones) > 1e-6:
+                    fx_parts.append(f"{int(round(self.semitones)):+d}st")
+                if abs(self.tempo - 1.0) > 1e-6:
+                    fx_parts.append(f"{int(round(self.tempo * 100))}%")
+                fx_suffix = f" ({', '.join(fx_parts)})" if fx_parts else ""
 
                 if self.export_mix:
                     kept = [
@@ -356,34 +413,38 @@ class BatchWorker(BaseWorker):
                     else:
                         first = next(iter(stems.values()))
                         mix = np.zeros_like(first, dtype=np.float32)
+                    mix = effects.process(
+                        mix, sr=audio_io.DEFAULT_SR, tempo=self.tempo, semitones=self.semitones
+                    )
                     removed_present = [s for s in stems if s in self.muted_stems]
                     suffix = (
                         f"backing (no {', '.join(removed_present)})"
                         if removed_present
                         else "backing"
                     )
-                    mix_path = project_dir / f"{song_name} - {suffix}.{self.fmt}"
+                    mix_path = project_dir / f"{song_name} - {suffix}{fx_suffix}.{self.fmt}"
                     audio_io.write(
                         mix_path, mix, sr=audio_io.DEFAULT_SR, fmt=self.fmt, bitrate=self.bitrate
                     )
 
-                if self.export_stems and self.fmt != "wav":
+                if self.export_stems:
                     for sname, arr in stems.items():
-                        stem_path = project_dir / f"{song_name} - {sname}.{self.fmt}"
+                        proc = effects.process(
+                            arr, sr=audio_io.DEFAULT_SR, tempo=self.tempo, semitones=self.semitones
+                        )
+                        stem_path = project_dir / f"{song_name} - {sname}{fx_suffix}.{self.fmt}"
                         audio_io.write(
                             stem_path,
-                            arr,
+                            proc,
                             sr=audio_io.DEFAULT_SR,
                             fmt=self.fmt,
                             bitrate=self.bitrate,
                         )
-                elif self.export_stems and self.fmt == "wav":
-                    for sname, arr in stems.items():
-                        stem_path = project_dir / f"{song_name} - {sname}.wav"
-                        audio_io.write(stem_path, arr, sr=audio_io.DEFAULT_SR, fmt="wav")
 
                 ok_count += 1
-                self.item_status.emit(idx, tr("batch_status_done"))
+                self.item_status.emit(
+                    idx, tr("batch_status_cached") if from_cache else tr("batch_status_done")
+                )
                 self.progress.emit((idx + 1) / max(1, total), tr("status_done"))
             except Cancelled:
                 self.item_status.emit(idx, tr("batch_status_cancelled"))
