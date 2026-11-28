@@ -27,10 +27,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from bts.analysis import format_key_display
 from bts.audio_io import DEFAULT_SR
 from bts.downloader import sanitize_name
 from bts.i18n import tr
 from bts.jobs import (
+    AnalysisWorker,
     BaseWorker,
     DownloadWorker,
     EffectsWorker,
@@ -63,10 +65,13 @@ class MainWindow(QMainWindow):
         self._project_dir: Path | None = None
         self._original_stems: dict[str, np.ndarray] = {}
         self._current_stems: dict[str, np.ndarray] = {}
+        self._analysis_data: dict[str, Any] | None = None
         self._seeking = False
 
         self._active_thread = None
         self._active_worker: BaseWorker | None = None
+        self._analysis_thread = None
+        self._analysis_worker: AnalysisWorker | None = None
 
         self.setWindowTitle(tr("app_title"))
         self.resize(900, 680)
@@ -226,6 +231,17 @@ class MainWindow(QMainWindow):
         fx_row.addWidget(self.reset_fx_btn)
         fx_row.addStretch(1)
         trans_layout.addLayout(fx_row)
+
+        info_row = QHBoxLayout()
+        self.bpm_label = QLabel(tr("label_bpm_none"))
+        self.key_label = QLabel(tr("label_key", key="—"))
+        self.chord_label = QLabel(tr("label_chords_none"))
+        info_row.addWidget(self.bpm_label)
+        info_row.addSpacing(16)
+        info_row.addWidget(self.key_label)
+        info_row.addSpacing(16)
+        info_row.addWidget(self.chord_label, 1)
+        trans_layout.addLayout(info_row)
 
         studio_layout.addWidget(trans_group)
 
@@ -390,11 +406,65 @@ class MainWindow(QMainWindow):
         self._project_dir = project_dir
         self._original_stems = stems
         self._current_stems = stems
+        self._analysis_data = None
+        self.bpm_label.setText(tr("label_bpm_none"))
+        self.key_label.setText(tr("label_key", key="—"))
+        self.chord_label.setText(tr("label_chords_none"))
         self.pitch_spin.setValue(0)
         self.tempo_spin.setValue(100)
         self.mixer.set_stems(stems, preserve_relative_pos=False, reset_mixer=True)
         self.mixer_widget.set_stems(list(stems.keys()))
         self._update_transport_ui()
+        self._start_analysis(stems, project_dir)
+
+    def _start_analysis(
+        self, stems: dict[str, np.ndarray], project_dir: Path | None
+    ) -> None:
+        if self._analysis_worker is not None:
+            self._analysis_worker.cancel()
+        worker = AnalysisWorker(stems=stems, sr=DEFAULT_SR, project_dir=project_dir)
+        worker.finished.connect(self._on_analysis_done)
+        self._analysis_thread, self._analysis_worker = start_worker_in_thread(worker, self)
+
+    def _on_analysis_done(self, data: dict[str, Any]) -> None:
+        self._analysis_worker = None
+        self._analysis_data = data
+        bpm = float(data.get("bpm") or 0.0)
+        beats_sec = data.get("beats_sec") or []
+        if beats_sec:
+            beat_samples = np.round(np.asarray(beats_sec, dtype=np.float64) * DEFAULT_SR).astype(
+                np.int64
+            )
+            self.mixer.set_beats(beat_samples, downbeat_every=4, bpm=bpm if bpm > 0 else None)
+        else:
+            self.mixer.set_beats(np.zeros(0, dtype=np.int64), bpm=bpm if bpm > 0 else None)
+        self.key_label.setText(tr("label_key", key=format_key_display(data.get("key", ""))))
+        self._update_analysis_labels(self.mixer.position_sec)
+
+    def _update_analysis_labels(self, pos_sec: float) -> None:
+        data = self._analysis_data
+        if not data:
+            return
+        bpm = float(data.get("bpm") or 0.0)
+        if bpm > 0:
+            eff = bpm * self.mixer.tempo
+            self.bpm_label.setText(tr("label_bpm", bpm=bpm, eff=eff))
+        else:
+            self.bpm_label.setText(tr("label_bpm_none"))
+
+        chords = data.get("chords") or []
+        curr_lbl = "—"
+        nxt_lbl = "—"
+        for i, ch in enumerate(chords):
+            if ch["start"] <= pos_sec <= ch["end"]:
+                curr_lbl = ch["label"]
+                if i + 1 < len(chords):
+                    nxt_lbl = chords[i + 1]["label"]
+                break
+        if curr_lbl == "—":
+            self.chord_label.setText(tr("label_chords_none"))
+        else:
+            self.chord_label.setText(tr("label_chords", curr=curr_lbl, nxt=nxt_lbl))
 
     def _toggle_play(self) -> None:
         if not self._current_stems:
@@ -438,6 +508,7 @@ class MainWindow(QMainWindow):
             self.seek_slider.blockSignals(False)
         if not self.mixer.playing and self.play_btn.text() != tr("btn_play"):
             self.play_btn.setText(tr("btn_play"))
+        self._update_analysis_labels(pos)
 
     def _apply_effects(self) -> None:
         if not self._original_stems:
@@ -589,6 +660,15 @@ class MainWindow(QMainWindow):
                 if self._active_thread.isRunning():
                     self._active_thread.quit()
                     self._active_thread.wait(3000)
+            except RuntimeError:
+                pass
+        if self._analysis_worker is not None:
+            self._analysis_worker.cancel()
+        if self._analysis_thread is not None:
+            try:
+                if self._analysis_thread.isRunning():
+                    self._analysis_thread.quit()
+                    self._analysis_thread.wait(2000)
             except RuntimeError:
                 pass
         self.batch_widget.shutdown()

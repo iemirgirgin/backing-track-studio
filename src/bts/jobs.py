@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
-from bts import audio_io, effects
+from bts import analysis, audio_io, effects
 from bts.downloader import Cancelled, download_audio, sanitize_name
 from bts.i18n import tr
 from bts.separator import Separator, make_project_dir, save_project
@@ -243,6 +243,29 @@ class ExportWorker(BaseWorker):
             )
         self.progress.emit(1.0, tr("status_done"))
         return written
+
+
+class AnalysisWorker(BaseWorker):
+    def __init__(
+        self,
+        stems: dict[str, np.ndarray],
+        sr: int,
+        project_dir: str | Path | None = None,
+    ) -> None:
+        super().__init__()
+        self.stems = stems
+        self.sr = sr
+        self.project_dir = Path(project_dir) if project_dir else None
+
+    def execute(self) -> dict[str, Any]:
+        if self.project_dir is not None:
+            cached = analysis.load_analysis(self.project_dir)
+            if cached is not None:
+                return cached
+        res = analysis.analyze(self.stems, self.sr)
+        if self.project_dir is not None and not self.cancel_event.is_set():
+            analysis.save_analysis(self.project_dir, res)
+        return res
 
 
 @dataclass

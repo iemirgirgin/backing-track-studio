@@ -81,6 +81,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "label_tempo": "Tempo (%):",
         "btn_apply_effects": "Uygula",
         "btn_reset_effects": "Sıfırla",
+        "mode_major": "majör",
+        "mode_minor": "minör",
+        "label_bpm": "BPM: {bpm:.1f} (×tempo → {eff:.1f})",
+        "label_bpm_none": "BPM: —",
+        "label_key": "Ton: {key}",
+        "label_chords": "Akor: {curr} → {nxt}",
+        "label_chords_none": "Akor: —",
         # Export
         "export_group": "Dışa Aktar",
         "label_format": "Biçim:",
@@ -217,6 +224,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "label_tempo": "Tempo (%):",
         "btn_apply_effects": "Apply",
         "btn_reset_effects": "Reset",
+        "mode_major": "major",
+        "mode_minor": "minor",
+        "label_bpm": "BPM: {bpm:.1f} (×tempo → {eff:.1f})",
+        "label_bpm_none": "BPM: —",
+        "label_key": "Key: {key}",
+        "label_chords": "Chord: {curr} → {nxt}",
+        "label_chords_none": "Chord: —",
         # Export
         "export_group": "Export",
         "label_format": "Format:",
@@ -291,7 +305,7 @@ def get_language() -> str:
     return _CURRENT_LANG
 
 
-def tr(key: str, **fmt: object) -> str:
+def tr(key: str, /, **fmt: object) -> str:
     """Translate a key using the active language and optional format kwargs."""
     table = STRINGS.get(_CURRENT_LANG, STRINGS["tr"])
     text = table.get(key, STRINGS["tr"].get(key, key))
