@@ -1,0 +1,44 @@
+[project]
+name = "backing-track-studio"
+version = "0.1.0"
+description = "Local song stem separator and backing track studio"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch==2.5.1",
+    "torchaudio==2.5.1",
+    "demucs==4.0.1",
+    "PySide6>=6.7",
+    "sounddevice",
+    "soundfile",
+    "numpy",
+    "pedalboard",
+    "imageio-ffmpeg",
+    "yt-dlp",
+]
+
+[project.scripts]
+bts = "bts.app:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu124" }
+torchaudio = { index = "pytorch-cu124" }
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bts"]
+
+[tool.pytest.ini_options]
+markers = [
+    "slow: tests that run actual model inference",
+]

@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+output/
+*.wav
+*.mp3
+*.flac
+.pytest_cache/
+.env*
+*.jks
+*.keystore
+*.pem
