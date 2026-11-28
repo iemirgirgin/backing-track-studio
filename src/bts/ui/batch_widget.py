@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from bts.i18n import stem_display_name, tr
 from bts.jobs import BatchItem, BatchWorker, start_worker_in_thread
-from bts.separator import Separator
+from bts.separator import MODELS, Separator, should_warn_vram
 from bts.settings import Settings
 
 
@@ -70,13 +70,22 @@ class BatchWidget(QWidget):
         top_opts = QHBoxLayout()
         top_opts.addWidget(QLabel(tr("label_model")))
         self.model_combo = QComboBox()
-        for m in ("htdemucs_6s", "htdemucs", "htdemucs_ft"):
+        for m in MODELS:
             self.model_combo.addItem(tr(f"model_{m}"), m)
         s = self._get_settings()
         idx = self.model_combo.findData(s.model)
         if idx >= 0:
             self.model_combo.setCurrentIndex(idx)
         top_opts.addWidget(self.model_combo, 1)
+
+        top_opts.addWidget(QLabel(tr("label_quality")))
+        self.quality_combo = QComboBox()
+        for q in ("fast", "balanced", "best"):
+            self.quality_combo.addItem(tr(f"quality_{q}"), q)
+        idx = self.quality_combo.findData(s.quality)
+        if idx >= 0:
+            self.quality_combo.setCurrentIndex(idx)
+        top_opts.addWidget(self.quality_combo)
 
         top_opts.addWidget(QLabel(tr("label_format")))
         self.format_combo = QComboBox()
@@ -87,6 +96,13 @@ class BatchWidget(QWidget):
             self.format_combo.setCurrentIndex(idx)
         top_opts.addWidget(self.format_combo)
         opt_layout.addLayout(top_opts)
+
+        self.vram_warn_label = QLabel(tr("vram_warning"))
+        self.vram_warn_label.setStyleSheet("color: #f59e0b; font-size: 11px;")
+        self.vram_warn_label.setVisible(False)
+        opt_layout.addWidget(self.vram_warn_label)
+        self.model_combo.currentIndexChanged.connect(self._update_vram_warning)
+        self._update_vram_warning()
 
         opt_layout.addWidget(QLabel(tr("batch_remove_stems")))
         stems_row = QHBoxLayout()
@@ -202,6 +218,7 @@ class BatchWidget(QWidget):
             export_stems=self.export_stems_cb.isChecked(),
             fmt=self.format_combo.currentData(),
             bitrate=settings.mp3_bitrate,
+            quality=self.quality_combo.currentData(),
         )
         worker.progress.connect(self._on_progress)
         worker.item_status.connect(self._on_item_status)
@@ -215,8 +232,17 @@ class BatchWidget(QWidget):
             self._worker.cancel()
             self.cancel_btn.setEnabled(False)
 
+    def _update_vram_warning(self) -> None:
+        model_name = self.model_combo.currentData()
+        self.vram_warn_label.setVisible(bool(model_name and should_warn_vram(model_name)))
+
     def _on_progress(self, frac: float, msg: str) -> None:
-        self.progress_bar.setValue(int(round(frac * 100)))
+        if frac < 0:
+            self.progress_bar.setRange(0, 0)
+        else:
+            if self.progress_bar.maximum() == 0:
+                self.progress_bar.setRange(0, 100)
+            self.progress_bar.setValue(int(round(frac * 100)))
         self.status_label.setText(msg)
 
     def _on_item_status(self, idx: int, status: str) -> None:

@@ -39,7 +39,7 @@ from bts.jobs import (
     start_worker_in_thread,
 )
 from bts.player import AudioDeviceError, MixerEngine
-from bts.separator import Separator, load_project
+from bts.separator import MODELS, Separator, load_project, should_warn_vram
 from bts.settings import Settings, save_settings
 from bts.ui.batch_widget import BatchWidget
 from bts.ui.mixer_widget import MixerWidget
@@ -139,12 +139,21 @@ class MainWindow(QMainWindow):
         sep_row = QHBoxLayout()
         sep_row.addWidget(QLabel(tr("label_model")))
         self.model_combo = QComboBox()
-        for m in ("htdemucs_6s", "htdemucs", "htdemucs_ft"):
+        for m in MODELS:
             self.model_combo.addItem(tr(f"model_{m}"), m)
         idx = self.model_combo.findData(self.settings.model)
         if idx >= 0:
             self.model_combo.setCurrentIndex(idx)
         sep_row.addWidget(self.model_combo, 1)
+
+        sep_row.addWidget(QLabel(tr("label_quality")))
+        self.quality_combo = QComboBox()
+        for q in ("fast", "balanced", "best"):
+            self.quality_combo.addItem(tr(f"quality_{q}"), q)
+        idx = self.quality_combo.findData(self.settings.quality)
+        if idx >= 0:
+            self.quality_combo.setCurrentIndex(idx)
+        sep_row.addWidget(self.quality_combo)
 
         self.separate_btn = QPushButton(tr("btn_separate"))
         self.separate_btn.setObjectName("primaryBtn")
@@ -153,6 +162,13 @@ class MainWindow(QMainWindow):
         sep_row.addWidget(self.separate_btn)
         sep_row.addWidget(self.cancel_btn)
         src_layout.addLayout(sep_row)
+
+        self.vram_warn_label = QLabel(tr("vram_warning"))
+        self.vram_warn_label.setStyleSheet("color: #f59e0b; font-size: 11px;")
+        self.vram_warn_label.setVisible(False)
+        src_layout.addWidget(self.vram_warn_label)
+        self.model_combo.currentIndexChanged.connect(self._update_vram_warning)
+        self._update_vram_warning()
 
         prog_row = QHBoxLayout()
         self.progress_bar = QProgressBar()
@@ -274,8 +290,17 @@ class MainWindow(QMainWindow):
         worker.cancelled.connect(self._on_job_cancelled)
         self._active_thread, self._active_worker = start_worker_in_thread(worker, self)
 
+    def _update_vram_warning(self) -> None:
+        model_name = self.model_combo.currentData()
+        self.vram_warn_label.setVisible(bool(model_name and should_warn_vram(model_name)))
+
     def _on_job_progress(self, frac: float, msg: str) -> None:
-        self.progress_bar.setValue(int(round(frac * 100)))
+        if frac < 0:
+            self.progress_bar.setRange(0, 0)
+        else:
+            if self.progress_bar.maximum() == 0:
+                self.progress_bar.setRange(0, 100)
+            self.progress_bar.setValue(int(round(frac * 100)))
         self.status_label.setText(msg)
 
     def _on_job_failed(self, err: str) -> None:
@@ -338,6 +363,7 @@ class MainWindow(QMainWindow):
             model_name=self.model_combo.currentData(),
             device=self.settings.device,
             output_dir=self.settings.output_dir,
+            quality=self.quality_combo.currentData(),
         )
         self._start_job(worker, self._on_separate_done)
 

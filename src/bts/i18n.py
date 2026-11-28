@@ -41,12 +41,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "status_oom_cpu_fallback": "GPU belleği doldu; CPU ile devam ediliyor...",
         "status_applying_effects": "Ton ve tempo uygulanıyor...",
         "status_exporting": "Dışa aktarılıyor...",
-        # Models
+        # Models & Quality
+        "label_quality": "Kalite:",
+        "quality_fast": "Hızlı",
+        "quality_balanced": "Dengeli",
+        "quality_best": "En iyi",
         "model_htdemucs_6s": "htdemucs_6s (6 katman: vokal, davul, bas, gitar, piyano, diğer)",
         "model_htdemucs": "htdemucs (4 katman, daha hızlı)",
         "model_htdemucs_ft": "htdemucs_ft (4 katman, en yüksek kalite, ~4× yavaş)",
+        "model_roformer_2stem": "roformer_2stem (2 katman: en temiz vokal / karaoke)",
+        "model_hybrid_6s": "hybrid_6s (En yüksek kalite: RoFormer vokal + 6 katman)",
+        "vram_warning": "Bu model GPU belleğini zorlayabilir; gerekirse otomatik olarak CPU'ya geçilir.",
         # Stems
         "stem_vocals": "Vokal",
+        "stem_instrumental": "Enstrümantal",
         "stem_drums": "Davul",
         "stem_bass": "Bas",
         "stem_guitar": "Gitar",
@@ -169,12 +177,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "status_oom_cpu_fallback": "GPU memory full; retrying on CPU...",
         "status_applying_effects": "Applying pitch & tempo...",
         "status_exporting": "Exporting...",
-        # Models
+        # Models & Quality
+        "label_quality": "Quality:",
+        "quality_fast": "Fast",
+        "quality_balanced": "Balanced",
+        "quality_best": "Best",
         "model_htdemucs_6s": "htdemucs_6s (6 stems: vocals, drums, bass, guitar, piano, other)",
         "model_htdemucs": "htdemucs (4 stems, faster)",
         "model_htdemucs_ft": "htdemucs_ft (4 stems, highest quality, ~4× slower)",
+        "model_roformer_2stem": "roformer_2stem (2 stems: cleanest vocals / karaoke)",
+        "model_hybrid_6s": "hybrid_6s (Best quality: RoFormer vocals + 6 stems)",
+        "vram_warning": "This model may strain GPU memory; it will fall back to CPU automatically if needed.",
         # Stems
         "stem_vocals": "Vocals",
+        "stem_instrumental": "Instrumental",
         "stem_drums": "Drums",
         "stem_bass": "Bass",
         "stem_guitar": "Guitar",

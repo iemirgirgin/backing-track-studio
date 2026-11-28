@@ -64,12 +64,21 @@ class SettingsDialog(QDialog):
 
         # Default model
         self.model_combo = QComboBox()
-        for m in ("htdemucs_6s", "htdemucs", "htdemucs_ft"):
+        for m in ("htdemucs_6s", "htdemucs", "htdemucs_ft", "roformer_2stem", "hybrid_6s"):
             self.model_combo.addItem(tr(f"model_{m}"), m)
         idx = self.model_combo.findData(settings.model)
         if idx >= 0:
             self.model_combo.setCurrentIndex(idx)
         form.addRow(tr("settings_default_model"), self.model_combo)
+
+        # Default quality
+        self.quality_combo = QComboBox()
+        for q in ("fast", "balanced", "best"):
+            self.quality_combo.addItem(tr(f"quality_{q}"), q)
+        idx = self.quality_combo.findData(settings.quality)
+        if idx >= 0:
+            self.quality_combo.setCurrentIndex(idx)
+        form.addRow(tr("label_quality"), self.quality_combo)
 
         # Default format
         self.format_combo = QComboBox()
@@ -113,6 +122,7 @@ class SettingsDialog(QDialog):
             output_dir=self.output_edit.text().strip() or self._settings.output_dir,
             device=self.device_combo.currentData(),
             model=self.model_combo.currentData(),
+            quality=self.quality_combo.currentData(),
             export_format=self.format_combo.currentData(),
             mp3_bitrate=self.bitrate_combo.currentData(),
         )

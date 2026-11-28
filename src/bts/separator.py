@@ -1,4 +1,4 @@
-"""Demucs stem separation and project save/load."""
+"""Demucs / RoFormer stem separation and project save/load."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from demucs.apply import BagOfModels
 
 from bts.audio_io import DEFAULT_SR, write as write_audio
 from bts.downloader import Cancelled, sanitize_name
+from bts.roformer import separate_vocals
 
 MODELS: dict[str, dict[str, object]] = {
     "htdemucs_6s": {
@@ -31,19 +32,55 @@ MODELS: dict[str, dict[str, object]] = {
         "stems": ["vocals", "drums", "bass", "other"],
         "description": "4 stems (best quality, ~4x slower)",
     },
+    "roformer_2stem": {
+        "stems": ["vocals", "instrumental"],
+        "description": "2 stems via BS-RoFormer (cleanest vocals / karaoke)",
+    },
+    "hybrid_6s": {
+        "stems": ["vocals", "drums", "bass", "guitar", "piano", "other"],
+        "description": "RoFormer vocals + htdemucs_6s instruments (best overall)",
+    },
+}
+
+QUALITY_DEMUCS_PARAMS: dict[str, tuple[int, float]] = {
+    "fast": (0, 0.1),
+    "balanced": (1, 0.25),
+    "best": (2, 0.5),
+}
+
+MODEL_VRAM_GB: dict[str, float] = {
+    "htdemucs": 1.5,
+    "htdemucs_6s": 1.5,
+    "htdemucs_ft": 1.5,
+    "roformer_2stem": 3.0,
+    "hybrid_6s": 3.0,
 }
 
 
+def estimate_vram_gb(model_name: str) -> float:
+    return MODEL_VRAM_GB.get(model_name, 1.5)
+
+
+def should_warn_vram(model_name: str) -> bool:
+    if not torch.cuda.is_available():
+        return False
+    try:
+        total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+    except Exception:
+        return False
+    return estimate_vram_gb(model_name) > total_gb * 0.85
+
+
 class Separator:
-    """Separates stereo audio into stems using cached Demucs models."""
+    """Separates stereo audio into stems using Demucs and/or RoFormer."""
 
     def __init__(self) -> None:
         self._models: dict[str, object] = {}
         self._lock = threading.Lock()
 
     def get_model(self, name: str):
-        if name not in MODELS:
-            raise ValueError(f"Unknown model: {name}")
+        if name not in ("htdemucs_6s", "htdemucs", "htdemucs_ft"):
+            raise ValueError(f"Unknown Demucs model: {name}")
         with self._lock:
             if name not in self._models:
                 self._models[name] = demucs.pretrained.get_model(name)
@@ -57,15 +94,15 @@ class Separator:
             return "cpu"
         return device
 
-    def separate(
+    def _separate_demucs(
         self,
         audio: np.ndarray,
-        model_name: str = "htdemucs_6s",
-        device: str = "auto",
-        progress_cb: Callable[[float, str], None] | None = None,
-        cancel_event: threading.Event | None = None,
+        model_name: str,
+        device: str,
+        quality: str,
+        progress_cb: Callable[[float, str], None] | None,
+        cancel_event: threading.Event | None,
     ) -> dict[str, np.ndarray]:
-        """Separate (samples, 2) float32 audio into {stem_name: (samples, 2)}."""
         if cancel_event is not None and cancel_event.is_set():
             raise Cancelled("Separation cancelled")
 
@@ -74,6 +111,7 @@ class Separator:
 
         model = self.get_model(model_name)
         dev = self.resolve_device(device)
+        shifts, overlap = QUALITY_DEMUCS_PARAMS.get(quality, (1, 0.25))
 
         arr = np.asarray(audio, dtype=np.float32)
         if arr.ndim == 1:
@@ -88,7 +126,6 @@ class Separator:
         else:
             wav_norm = wav - ref_mean
 
-        shifts = 1
         n_submodels = len(model.models) if isinstance(model, BagOfModels) else 1
         n_runs = max(1, n_submodels * max(1, shifts))
 
@@ -126,7 +163,7 @@ class Separator:
                         device=target_dev,
                         shifts=shifts,
                         split=True,
-                        overlap=0.25,
+                        overlap=overlap,
                         progress=True,
                     )[0]
                 return estimates.cpu()
@@ -159,6 +196,73 @@ class Separator:
             stem_audio = np.ascontiguousarray(sources_np[idx].T, dtype=np.float32)
             result[stem_name] = stem_audio
         return result
+
+    def separate(
+        self,
+        audio: np.ndarray,
+        model_name: str = "htdemucs_6s",
+        device: str = "auto",
+        quality: str = "balanced",
+        progress_cb: Callable[[float, str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> dict[str, np.ndarray]:
+        """Separate (samples, 2) float32 audio into {stem_name: (samples, 2)}."""
+        if model_name not in MODELS:
+            raise ValueError(f"Unknown model: {model_name}")
+
+        if model_name == "roformer_2stem":
+            return separate_vocals(
+                audio,
+                quality=quality,
+                device=device,
+                progress_cb=progress_cb,
+                cancel_event=cancel_event,
+            )
+
+        if model_name == "hybrid_6s":
+            def _roformer_cb(frac: float, stage: str) -> None:
+                if progress_cb is not None:
+                    scaled = frac * 0.5 if frac >= 0 else frac
+                    progress_cb(scaled, stage)
+
+            ro_stems = separate_vocals(
+                audio,
+                quality=quality,
+                device=device,
+                progress_cb=_roformer_cb,
+                cancel_event=cancel_event,
+            )
+
+            def _demucs_cb(frac: float, stage: str) -> None:
+                if progress_cb is not None:
+                    scaled = 0.5 + frac * 0.5 if frac >= 0 else frac
+                    progress_cb(scaled, stage)
+
+            demucs_stems = self._separate_demucs(
+                ro_stems["instrumental"],
+                model_name="htdemucs_6s",
+                device=device,
+                quality=quality,
+                progress_cb=_demucs_cb,
+                cancel_event=cancel_event,
+            )
+            return {
+                "vocals": ro_stems["vocals"],
+                "drums": demucs_stems["drums"],
+                "bass": demucs_stems["bass"],
+                "guitar": demucs_stems["guitar"],
+                "piano": demucs_stems["piano"],
+                "other": demucs_stems["other"],
+            }
+
+        return self._separate_demucs(
+            audio,
+            model_name=model_name,
+            device=device,
+            quality=quality,
+            progress_cb=progress_cb,
+            cancel_event=cancel_event,
+        )
 
 
 def make_project_dir(output_dir: str | Path, song_name: str) -> Path:

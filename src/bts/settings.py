@@ -7,6 +7,9 @@ import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+VALID_MODELS = ("htdemucs_6s", "htdemucs", "htdemucs_ft", "roformer_2stem", "hybrid_6s")
+VALID_QUALITIES = ("fast", "balanced", "best")
+
 
 def default_output_dir() -> str:
     return str(Path.home() / "Music" / "BackingTrackStudio")
@@ -18,6 +21,7 @@ class Settings:
     output_dir: str = field(default_factory=default_output_dir)
     device: str = "auto"  # "auto" | "cuda" | "cpu"
     model: str = "htdemucs_6s"
+    quality: str = "balanced"  # "fast" | "balanced" | "best"
     export_format: str = "wav"  # "wav" | "mp3" | "flac"
     mp3_bitrate: str = "320k"
 
@@ -48,8 +52,11 @@ def load_settings() -> Settings:
     if device not in ("auto", "cuda", "cpu"):
         device = defaults.device
     model = raw.get("model", defaults.model)
-    if model not in ("htdemucs_6s", "htdemucs", "htdemucs_ft"):
+    if model not in VALID_MODELS:
         model = defaults.model
+    quality = raw.get("quality", defaults.quality)
+    if quality not in VALID_QUALITIES:
+        quality = defaults.quality
     fmt = raw.get("export_format", defaults.export_format)
     if fmt not in ("wav", "mp3", "flac"):
         fmt = defaults.export_format
@@ -61,6 +68,7 @@ def load_settings() -> Settings:
         output_dir=output_dir,
         device=device,
         model=model,
+        quality=quality,
         export_format=fmt,
         mp3_bitrate=bitrate,
     )

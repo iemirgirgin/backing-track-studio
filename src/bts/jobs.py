@@ -105,6 +105,7 @@ class SeparateWorker(BaseWorker):
         model_name: str,
         device: str,
         output_dir: str | Path,
+        quality: str = "balanced",
     ) -> None:
         super().__init__()
         self.separator = separator
@@ -113,6 +114,7 @@ class SeparateWorker(BaseWorker):
         self.model_name = model_name
         self.device = device
         self.output_dir = Path(output_dir)
+        self.quality = quality
 
     def execute(self) -> dict[str, Any]:
         src_path: Path
@@ -146,12 +148,16 @@ class SeparateWorker(BaseWorker):
         sep_span = 0.90 - base_progress
 
         def sep_cb(frac: float, stage: str) -> None:
-            self.progress.emit(sep_start + frac * sep_span, _status_text(stage))
+            if frac < 0:
+                self.progress.emit(-1.0, _status_text(stage))
+            else:
+                self.progress.emit(sep_start + frac * sep_span, _status_text(stage))
 
         stems = self.separator.separate(
             audio,
             model_name=self.model_name,
             device=self.device,
+            quality=self.quality,
             progress_cb=sep_cb,
             cancel_event=self.cancel_event,
         )
@@ -261,6 +267,7 @@ class BatchWorker(BaseWorker):
         export_stems: bool,
         fmt: str,
         bitrate: str,
+        quality: str = "balanced",
     ) -> None:
         super().__init__()
         self.separator = separator
@@ -273,6 +280,7 @@ class BatchWorker(BaseWorker):
         self.export_stems = export_stems
         self.fmt = fmt
         self.bitrate = bitrate
+        self.quality = quality
 
     def execute(self) -> dict[str, int]:
         total = len(self.items)
@@ -308,6 +316,10 @@ class BatchWorker(BaseWorker):
                 audio = audio_io.decode(src_path, sr=audio_io.DEFAULT_SR)
 
                 def sep_cb(frac: float, stage: str, i=idx, b=base) -> None:
+                    if frac < 0:
+                        self.item_status.emit(i, _status_text(stage))
+                        self.progress.emit(-1.0, _status_text(stage))
+                        return
                     overall_item = b + 0.05 + frac * (0.90 - b)
                     pct = int(overall_item * 100)
                     self.item_status.emit(i, tr("batch_status_running", pct=pct))
@@ -317,6 +329,7 @@ class BatchWorker(BaseWorker):
                     audio,
                     model_name=self.model_name,
                     device=self.device,
+                    quality=self.quality,
                     progress_cb=sep_cb,
                     cancel_event=self.cancel_event,
                 )

@@ -22,6 +22,7 @@ def test_separator_htdemucs_cpu_and_cancel():
         audio,
         model_name="htdemucs",
         device="cpu",
+        quality="fast",
         progress_cb=lambda frac, _msg: progress_vals.append(frac),
     )
 
